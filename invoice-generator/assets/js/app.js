@@ -156,9 +156,9 @@
   ────────────────────────────────────────────────────────────── */
   if (currentPage() === 'ig-new-invoice') {
 
-    let clients    = [];
-    let currentPDF = null;    // jsPDF instance
-    let savedInvoice = null;  // saved invoice data from server
+    let clients      = [];
+    let currentPDF   = null;   // jsPDF instance
+    let savedInvoice = null;   // saved invoice data from server
 
     // Load clients
     ajax('ig_get_clients').done(res => {
@@ -196,25 +196,25 @@
 
     // ── GENERATE INVOICE ─────────────────────────────────────
     $('#ig-generate-btn').on('click', async function () {
-      const clientId   = $('#ig-inv-client').val();
-      const month      = $('#ig-inv-month').val();
-      const description= $('#ig-inv-description').val().trim();
-      const qty        = parseFloat($('#ig-inv-qty').val());
-      const unit       = parseFloat($('#ig-inv-unit').val());
+      const clientId    = $('#ig-inv-client').val();
+      const month       = $('#ig-inv-month').val();
+      const description = $('#ig-inv-description').val().trim();
+      const qty         = parseFloat($('#ig-inv-qty').val());
+      const unit        = parseFloat($('#ig-inv-unit').val());
 
-      if (!clientId)   return showMsg('#ig-inv-msg', 'Please select a client.', 'error');
-      if (!month)      return showMsg('#ig-inv-msg', 'Please select an invoice month.', 'error');
-      if (!description)return showMsg('#ig-inv-msg', 'Please enter a description.', 'error');
-      if (!qty || qty <= 0)  return showMsg('#ig-inv-msg', 'Please enter a valid quantity.', 'error');
+      if (!clientId)          return showMsg('#ig-inv-msg', 'Please select a client.', 'error');
+      if (!month)             return showMsg('#ig-inv-msg', 'Please select an invoice month.', 'error');
+      if (!description)       return showMsg('#ig-inv-msg', 'Please enter a description.', 'error');
+      if (!qty  || qty  <= 0) return showMsg('#ig-inv-msg', 'Please enter a valid quantity.', 'error');
       if (!unit || unit <= 0) return showMsg('#ig-inv-msg', 'Please enter a valid unit price.', 'error');
 
       const $btn = $(this).prop('disabled', true).text('Generating…');
 
       // Save invoice to DB
       const saveRes = await ajax('ig_save_invoice', {
-        client_id:    clientId,
-        quantity:     qty,
-        unit_amount:  unit,
+        client_id:     clientId,
+        quantity:      qty,
+        unit_amount:   unit,
         invoice_month: formatMonth(month),
         notes:         $('#ig-inv-notes').val(),
       });
@@ -228,8 +228,8 @@
       savedInvoice = saveRes.data;
       const client = clients.find(c => c.id == clientId);
 
-      // Build PDF
-      currentPDF = buildPDF({
+      // Build PDF — guard against library load failure
+      const pdf = buildPDF({
         invoice: savedInvoice,
         client,
         description,
@@ -239,6 +239,14 @@
         month: formatMonth(month),
         notes: $('#ig-inv-notes').val(),
       });
+
+      if (!pdf) {
+        showMsg('#ig-inv-msg', 'PDF library failed to load. Please refresh and try again.', 'error');
+        $btn.prop('disabled', false).text('Generate Invoice');
+        return;
+      }
+
+      currentPDF = pdf;
 
       // Populate email panel
       const monthStr = formatMonth(month);
@@ -278,11 +286,11 @@
       const filename= `${savedInvoice.invoice_number}.pdf`;
 
       const res = await ajax('ig_send_invoice', {
-        invoice_id:  savedInvoice.id,
-        pdf_base64:  pdfB64,
-        to_email:    toEmail,
-        subject:     $('#ig-email-subject').val(),
-        body:        $('#ig-email-body').val(),
+        invoice_id: savedInvoice.id,
+        pdf_base64: pdfB64,
+        to_email:   toEmail,
+        subject:    $('#ig-email-subject').val(),
+        body:       $('#ig-email-body').val(),
         filename,
       });
 
@@ -300,7 +308,7 @@
       $('#ig-inv-client').val('').trigger('change');
       $('#ig-inv-description, #ig-inv-qty, #ig-inv-unit, #ig-inv-notes').val('');
       updateTotal();
-      currentPDF = null;
+      currentPDF   = null;
       savedInvoice = null;
     });
   }
@@ -331,23 +339,32 @@
      PDF BUILDER (jsPDF)
   ────────────────────────────────────────────────────────────── */
   function buildPDF({ invoice, client, description, qty, unit, total, month, notes }) {
-        const jsPDF = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
-    if (!jsPDF) {
-        console.error('jsPDF not loaded');
-        return null;
-    }
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    if (typeof doc.autoTable !== 'function') {
-        console.error('jsPDF AutoTable plugin not loaded');
-        return null;
+    // FIX 1: Correctly resolve jsPDF constructor across all jsPDF bundle formats
+    const jsPDF = (window.jspdf && window.jspdf.jsPDF)
+               || (window.jsPDF && window.jsPDF.jsPDF)
+               || window.jsPDF;
+
+    if (typeof jsPDF !== 'function') {
+      console.error('jsPDF not loaded or not a constructor. window.jspdf =', window.jspdf, 'window.jsPDF =', window.jsPDF);
+      return null;
     }
 
-    const W = 210, margin = 18;
-    const navy  = [15, 30, 53];
-    const gold  = [201, 168, 76];
-    const white = [255, 255, 255];
-    const grey  = [100, 116, 139];
-    const light = [241, 245, 249];
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+    // FIX 2: autoTable is injected onto the jsPDF prototype by the plugin;
+    //        check the instance (not the constructor) after instantiation.
+    if (typeof doc.autoTable !== 'function') {
+      console.error('jsPDF AutoTable plugin not loaded — ensure jspdf.plugin.autotable.min.js is enqueued after jspdf.');
+      return null;
+    }
+
+    const W      = 210;
+    const margin = 18;
+    const navy   = [15, 30, 53];
+    const gold   = [201, 168, 76];
+    const white  = [255, 255, 255];
+    const grey   = [100, 116, 139];
+    const light  = [241, 245, 249];
 
     // ── Navy header bar ──────────────────────────────────────
     doc.setFillColor(...navy);
@@ -365,15 +382,15 @@
     doc.setFont('helvetica', 'bold');
     doc.text('INVOICE', W - margin, 14, { align: 'right' });
 
-    // Invoice number
+    // Invoice number / month / date
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(...white);
     doc.text(`#${invoice.invoice_number}`, W - margin, 20, { align: 'right' });
-    doc.text(`Month: ${month}`, W - margin, 26, { align: 'right' });
+    doc.text(`Month: ${month}`,            W - margin, 26, { align: 'right' });
     doc.text(`Date: ${formatDate(new Date())}`, W - margin, 32, { align: 'right' });
 
-    // Company tagline
+    // Company contact line
     doc.setFontSize(8);
     doc.setTextColor(...gold);
     if (settings.company_address) {
@@ -415,9 +432,8 @@
     doc.text(addrLines, margin + 4, y);
 
     // ── Line items table ─────────────────────────────────────
-    y = 108;
     doc.autoTable({
-      startY: y,
+      startY: 108,
       margin: { left: margin, right: margin },
       head: [['Description', 'Quantity', `Unit Price (${currency})`, `Total (${currency})`]],
       body: [[
@@ -451,7 +467,7 @@
 
     // ── Total box ────────────────────────────────────────────
     const afterTable = doc.lastAutoTable.finalY + 8;
-    const boxX = W - margin - 70;
+    const boxX       = W - margin - 70;
 
     doc.setFillColor(...navy);
     doc.roundedRect(boxX, afterTable, 70, 18, 3, 3, 'F');
@@ -489,7 +505,10 @@
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...grey);
-    doc.text(`Generated by Invoice Generator Pro · ${settings.company_name}`, W / 2, footerY + 7, { align: 'center' });
+    doc.text(
+      `Generated by Invoice Generator Pro · ${settings.company_name}`,
+      W / 2, footerY + 7, { align: 'center' }
+    );
     if (settings.ceo_name) {
       doc.text(`Signed: ${settings.ceo_name}`, W / 2, footerY + 13, { align: 'center' });
     }

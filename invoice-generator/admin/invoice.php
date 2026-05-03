@@ -61,10 +61,10 @@ $currency = $settings['currency_symbol'] ?? '€';
           <span class="ig-total-amount" id="ig-inv-total"><?php echo esc_html( $currency ); ?>0.00</span>
         </div>
 
-          <div class="ig-field">
-            <label for="ig-inv-notes">Notes / Payment Terms <small>(optional)</small></label>
-            <textarea id="ig-inv-notes" rows="3"e.g. Paiement sous 30 jours à la réception de la facture. Nous vous remercions pour votre confiance."></textarea>
-          </div>
+        <div class="ig-field">
+          <label for="ig-inv-notes">Notes / Payment Terms <small>(optional)</small></label>
+          <textarea id="ig-inv-notes" rows="3" placeholder="e.g. Payment due within 30 days of receipt. Thank you for your business."></textarea>
+        </div>
 
         <div class="ig-form-actions">
           <button class="ig-btn ig-btn-primary ig-btn-lg" id="ig-generate-btn">
